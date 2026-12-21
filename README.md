@@ -12,7 +12,7 @@ See [FUNDERS.md](FUNDERS.md) for the full reference doc with every donor, lead, 
 
 ![Overview of the EA funding network: funders on the left, recipients clustered by cause area on the right, edges colored by funder](preview.png)
 
-**Live site:** _Enable GitHub Pages (Settings → Pages → main branch / root) to get a URL like `https://<username>.github.io/ea-organization-map/`._
+**Live site:** [https://ea-funding-map.netlify.app](https://ea-funding-map.netlify.app)
 
 ## What's in here
 
@@ -29,6 +29,8 @@ See [FUNDERS.md](FUNDERS.md) for the full reference doc with every donor, lead, 
 | `funders_detail.py` | Python | Source of truth for funder people data. |
 | `build_canvas.py` | Python | Source of truth for nodes & edges. |
 | `build_html.py` / `build_preview.py` / `build_funders_preview.py` / `build_funders_md.py` | Python | Regeneration scripts. |
+| `favicon.svg` | SVG | Site icon. |
+| `netlify.toml` | TOML | Netlify security headers for the live site. |
 
 To regenerate everything after edits to `build_canvas.py` or `funders_detail.py`:
 
@@ -57,4 +59,4 @@ python3 build_funders_md.py
 
 ## License
 
-CC BY 4.0 — free to share and adapt with attribution.
+[MIT](LICENSE) — Copyright 2026 Elliot Roth.

@@ -5,13 +5,14 @@ import os
 from build_canvas import FUNDERS, CAUSE_AREAS, EDGES
 from funders_detail import FUNDER_PEOPLE
 
+# Darkened so white node labels clear WCAG AA (4.5:1) on every funder fill.
 COLOR_HEX = {
-    "1": "#dc2626",
-    "2": "#ea580c",
-    "3": "#ca8a04",
-    "4": "#16a34a",
-    "5": "#0891b2",
-    "6": "#7c3aed",
+    "1": "#dc2626",  # red,    white ≈ 4.8:1
+    "2": "#c2410c",  # orange, white ≈ 5.2:1
+    "3": "#a16207",  # amber,  white ≈ 4.9:1
+    "4": "#15803d",  # green,  white ≈ 5.0:1
+    "5": "#0e7490",  # cyan,   white ≈ 5.4:1
+    "6": "#7c3aed",  # violet, white ≈ 5.7:1
 }
 def color_to_hex(c):
     if not c:
@@ -100,76 +101,123 @@ HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>EA Organization Map - Funders & Recipients</title>
-<meta name="description" content="Interactive map of Effective Altruism organizations and their funding relationships, as of May 2025." />
+<title>EA Organization Map — Funders &amp; Recipients</title>
+<meta name="description" content="Interactive map of Effective Altruism funders, recipient organizations, and the people behind the grants. Knowledge cutoff: May 2025." />
+<link rel="canonical" href="https://ea-funding-map.netlify.app/" />
+<link rel="icon" href="favicon.svg" type="image/svg+xml" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="EA Organization Map" />
+<meta property="og:title" content="EA Organization Map — Funders &amp; Recipients" />
+<meta property="og:description" content="Interactive map of Effective Altruism funders, recipient organizations, and the people behind the grants. Knowledge cutoff: May 2025." />
+<meta property="og:url" content="https://ea-funding-map.netlify.app/" />
+<meta property="og:image" content="https://ea-funding-map.netlify.app/preview.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="EA Organization Map — Funders &amp; Recipients" />
+<meta name="twitter:description" content="Interactive map of Effective Altruism funders, recipient organizations, and the people behind the grants. Knowledge cutoff: May 2025." />
+<meta name="twitter:image" content="https://ea-funding-map.netlify.app/preview.png" />
 <script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
 <link rel="stylesheet" href="https://unpkg.com/vis-network@9.1.9/styles/vis-network.min.css" />
 <style>
-  :root { color-scheme: light; --bg: #f8fafc; --panel: #ffffff; --border: #e2e8f0; --text: #0f172a; --muted: #64748b; --accent: #7c3aed; }
+  :root { color-scheme: light; --bg: #f8fafc; --panel: #ffffff; --border: #e2e8f0; --text: #0f172a; --muted: #475569; --accent: #7c3aed; --accent-hover: #6d28d9; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
-  #app { display: grid; grid-template-columns: 320px 1fr; height: 100vh; }
+  .skip-link { position: absolute; left: 8px; top: -40px; background: var(--text); color: #fff; padding: 8px 12px; border-radius: 6px; z-index: 5; }
+  .skip-link:focus { top: 8px; }
+  #app { display: grid; grid-template-columns: 320px 1fr; height: 100vh; height: 100dvh; }
   aside { background: var(--panel); border-right: 1px solid var(--border); overflow-y: auto; padding: 20px; }
-  main { position: relative; }
+  main { position: relative; min-width: 0; min-height: 0; }
   #network { width: 100%; height: 100%; background: var(--bg); }
+  #network.stabilizing { visibility: hidden; }
+  .network-error { margin: 24px; color: var(--text); font-size: 14px; line-height: 1.5; }
   h1 { font-size: 18px; margin: 0 0 4px; }
-  .subtitle { font-size: 12px; color: var(--muted); margin-bottom: 16px; line-height: 1.4; }
+  .subtitle { font-size: 13px; color: var(--muted); margin-bottom: 12px; line-height: 1.4; }
+  .stats { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+  .stats span { display: inline-flex; align-items: baseline; gap: 4px; background: #f1f5f9; border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 12px; color: var(--muted); line-height: 1.3; }
+  .stats strong { color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .filters-toggle { display: none; }
   h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 18px 0 8px; }
-  .legend { display: flex; flex-direction: column; gap: 6px; }
-  .legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; padding: 4px 6px; border-radius: 4px; }
+  .legend { display: flex; flex-direction: column; gap: 2px; }
+  .legend-item { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; padding: 6px 6px; border-radius: 4px; width: 100%; text-align: left; background: transparent; border: 0; color: inherit; font-family: inherit; }
   .legend-item:hover { background: #f1f5f9; }
-  .legend-item.disabled { opacity: 0.35; }
-  .swatch { width: 14px; height: 14px; border-radius: 3px; flex: 0 0 14px; border: 1px solid rgba(0,0,0,0.1); }
-  button.reset { width: 100%; padding: 8px; margin-top: 14px; background: var(--accent); color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 500; }
-  button.reset:hover { background: #6d28d9; }
+  .legend-item[aria-pressed="false"] { opacity: 0.45; }
+  .swatch { width: 14px; height: 14px; border-radius: 3px; flex: 0 0 14px; border: 1px solid rgba(15,23,42,0.25); }
+  button.reset { width: 100%; padding: 8px; margin-top: 14px; background: var(--accent); color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  button.reset:hover { background: var(--accent-hover); }
   .controls { display: flex; gap: 6px; margin-top: 8px; }
-  .controls button { flex: 1; padding: 6px; font-size: 11px; background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
-  .controls button:hover { background: #e2e8f0; }
-  .info-panel { position: absolute; top: 16px; right: 16px; background: var(--panel); padding: 16px 18px; border-radius: 10px; border: 1px solid var(--border); box-shadow: 0 6px 18px rgba(15,23,42,0.10); max-width: 380px; font-size: 13px; line-height: 1.5; display: none; max-height: calc(100vh - 32px); overflow-y: auto; }
+  .controls button, .filters-toggle, .info-close { padding: 8px; font-size: 13px; background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; color: var(--text); font-family: inherit; }
+  .controls button { flex: 1; }
+  .controls button:hover, .filters-toggle:hover, .info-close:hover { background: #e2e8f0; }
+  .info-panel { position: absolute; top: 16px; right: 16px; background: var(--panel); padding: 16px 18px; border-radius: 10px; border: 1px solid var(--border); box-shadow: 0 6px 18px rgba(15,23,42,0.10); max-width: 380px; font-size: 13px; line-height: 1.5; display: none; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; }
   .info-panel.visible { display: block; }
-  .info-panel h3 { margin: 0 0 6px; font-size: 15px; }
-  .info-panel .meta { color: var(--muted); font-size: 11px; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .info-close { position: absolute; top: 8px; right: 8px; padding: 4px 8px; line-height: 1; }
+  .info-panel h3 { margin: 0 28px 6px 0; font-size: 15px; }
+  .info-panel .meta { color: var(--muted); font-size: 12px; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
   .info-panel .section { margin-top: 10px; }
-  .info-panel .section h4 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 4px; }
+  .info-panel .section h4 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0 0 4px; }
   .info-panel ul { margin: 4px 0 0; padding-left: 18px; }
   .info-panel li { margin: 2px 0; }
-  .info-panel .scale { font-size: 11px; color: var(--muted); margin-top: 6px; padding: 6px 8px; background: #f1f5f9; border-radius: 4px; }
-  .info-panel .note { font-size: 11px; color: var(--text); margin-top: 8px; padding: 6px 8px; background: #fef3c7; border-left: 3px solid #d97706; border-radius: 2px; font-style: italic; }
+  .info-panel .note { font-size: 13px; color: var(--text); margin-top: 8px; padding: 6px 8px; background: #fef3c7; border-left: 3px solid #a16207; border-radius: 2px; }
   .info-panel a { color: var(--accent); }
-  .badge { display: inline-block; padding: 2px 6px; border-radius: 3px; font-size: 10px; background: #e2e8f0; color: var(--text); margin-left: 4px; }
-  .legend-controls { display: flex; gap: 4px; margin-bottom: 6px; }
-  .legend-controls a { font-size: 10px; color: var(--accent); cursor: pointer; text-decoration: underline; }
-  .footer-note { font-size: 11px; color: var(--muted); margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); line-height: 1.4; }
-  @media (max-width: 720px) { #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } aside { max-height: 40vh; } }
+  .badge { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; background: #e2e8f0; color: var(--text); margin-left: 4px; }
+  .legend-controls { display: flex; gap: 6px; margin-bottom: 6px; }
+  .legend-controls button { font-size: 12px; color: var(--accent); cursor: pointer; background: none; border: 0; padding: 2px 0; text-decoration: underline; font-family: inherit; }
+  .footer-note { font-size: 12px; color: var(--muted); margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); line-height: 1.4; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (max-width: 720px) {
+    #app { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+    aside { max-height: none; padding: 12px 14px 10px; border-right: 0; border-bottom: 1px solid var(--border); }
+    h1 { font-size: 16px; }
+    .subtitle { display: none; }
+    .stats { margin-bottom: 8px; }
+    .filters-toggle { display: inline-flex; align-items: center; min-height: 40px; margin-bottom: 4px; }
+    #filters { display: none; }
+    #filters.open { display: block; }
+    .legend-item { min-height: 40px; }
+    .info-panel { left: 8px; right: 8px; top: auto; bottom: 8px; max-width: none; max-height: 46dvh; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  }
 </style>
 </head>
 <body>
+<a class="skip-link" href="#network">Skip to map</a>
 <div id="app">
   <aside>
     <h1>EA Organization Map</h1>
     <div class="subtitle">Effective Altruism funders &amp; recipients. Click any funder for the people behind it. Knowledge cutoff: May 2025.</div>
+    <p class="stats" id="stats" aria-label="Network size">
+      <span><strong id="stat-funders">0</strong> funders</span>
+      <span><strong id="stat-orgs">0</strong> orgs</span>
+      <span><strong id="stat-links">0</strong> links</span>
+    </p>
+    <button type="button" class="filters-toggle" id="filters-toggle" aria-expanded="false" aria-controls="filters">Show filters</button>
+    <div id="filters">
+      <h2>Funders <span class="badge" id="funder-count"></span></h2>
+      <div class="legend-controls"><button type="button" id="funder-all">all</button><button type="button" id="funder-none">none</button></div>
+      <div class="legend" id="funder-legend"></div>
 
-    <h2>Funders <span class="badge" id="funder-count"></span></h2>
-    <div class="legend-controls"><a id="funder-all">all</a> &middot; <a id="funder-none">none</a></div>
-    <div class="legend" id="funder-legend"></div>
+      <h2>Cause Areas <span class="badge" id="cause-count"></span></h2>
+      <div class="legend-controls"><button type="button" id="cause-all">all</button><button type="button" id="cause-none">none</button></div>
+      <div class="legend" id="cause-legend"></div>
 
-    <h2>Cause Areas <span class="badge" id="cause-count"></span></h2>
-    <div class="legend-controls"><a id="cause-all">all</a> &middot; <a id="cause-none">none</a></div>
-    <div class="legend" id="cause-legend"></div>
+      <button class="reset" id="reset" type="button">Reset View</button>
+      <div class="controls">
+        <button type="button" id="physics-toggle">Pause physics</button>
+        <button type="button" id="fit">Fit to view</button>
+      </div>
 
-    <button class="reset" id="reset">Reset View</button>
-    <div class="controls">
-      <button id="physics-toggle">Pause physics</button>
-      <button id="fit">Fit to view</button>
-    </div>
-
-    <div class="footer-note">
-      Edges colored by funder (solid = primary, faded = secondary). Click any node for details. Click a funder to see the people behind it.
+      <div class="footer-note">
+        Edges colored by funder (solid = primary, faded = secondary). Click any node for details. Click a funder to see the people behind it.
+      </div>
     </div>
   </aside>
   <main>
-    <div id="network"></div>
-    <div class="info-panel" id="info-panel"></div>
+    <div id="network" aria-label="Network of Effective Altruism funders and recipient organizations"></div>
+    <div class="info-panel" id="info-panel" role="region" aria-label="Organization details">
+      <button type="button" class="info-close" id="info-close" aria-label="Close details">&times;</button>
+      <div id="info-body"></div>
+    </div>
   </main>
 </div>
 
@@ -188,13 +236,16 @@ function buildLegend(containerId, items, activeSet) {
   const container = document.getElementById(containerId);
   container.innerHTML = '';
   items.forEach(item => {
-    const row = document.createElement('div');
+    const row = document.createElement('button');
+    row.type = 'button';
     row.className = 'legend-item';
     row.dataset.id = item.id;
+    row.setAttribute('aria-pressed', 'true');
     row.innerHTML = `<span class="swatch" style="background:${item.color}"></span><span>${item.label}</span>`;
     row.addEventListener('click', () => {
-      if (activeSet.has(item.id)) { activeSet.delete(item.id); row.classList.add('disabled'); }
-      else { activeSet.add(item.id); row.classList.remove('disabled'); }
+      if (activeSet.has(item.id)) activeSet.delete(item.id);
+      else activeSet.add(item.id);
+      row.setAttribute('aria-pressed', activeSet.has(item.id) ? 'true' : 'false');
       applyFilters();
     });
     container.appendChild(row);
@@ -209,7 +260,7 @@ function setAll(set, items, on, containerId) {
   set.clear();
   if (on) items.forEach(i => set.add(i.id));
   document.querySelectorAll(`#${containerId} .legend-item`).forEach(el => {
-    if (on) el.classList.remove('disabled'); else el.classList.add('disabled');
+    el.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
   if (containerId === 'cause-legend') set.add('funder');
   applyFilters();
@@ -219,18 +270,76 @@ document.getElementById('funder-none').onclick = () => setAll(activeFunders, FUN
 document.getElementById('cause-all').onclick = () => setAll(activeCauses, CAUSES, true, 'cause-legend');
 document.getElementById('cause-none').onclick = () => setAll(activeCauses, CAUSES, false, 'cause-legend');
 
+document.getElementById('stat-funders').textContent = FUNDERS.length;
+document.getElementById('stat-orgs').textContent = NODES.filter(n => n.category !== 'funder').length;
+document.getElementById('stat-links').textContent = EDGES.length;
+
+const filtersToggle = document.getElementById('filters-toggle');
+const filtersEl = document.getElementById('filters');
+filtersToggle.addEventListener('click', () => {
+  const open = filtersEl.classList.toggle('open');
+  filtersToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  filtersToggle.textContent = open ? 'Hide filters' : 'Show filters';
+});
+
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const networkEl = document.getElementById('network');
+if (reduceMotion) networkEl.classList.add('stabilizing');
+
+if (typeof vis === 'undefined') {
+  networkEl.classList.remove('stabilizing');
+  networkEl.innerHTML = '<p class="network-error">The map library did not load. Check your connection and reload the page.</p>';
+  throw new Error('vis-network failed to load');
+}
+
 const nodesDataSet = new vis.DataSet(NODES);
 const edgesDataSet = new vis.DataSet(EDGES);
 const network = new vis.Network(
-  document.getElementById('network'),
+  networkEl,
   { nodes: nodesDataSet, edges: edgesDataSet },
   {
-    physics: { barnesHut: { gravitationalConstant: -8000, springLength: 180, springConstant: 0.02, damping: 0.4 }, stabilization: { iterations: 200 } },
-    interaction: { hover: true, tooltipDelay: 200, navigationButtons: false, keyboard: true },
+    physics: {
+      enabled: true,
+      barnesHut: { gravitationalConstant: -8000, springLength: 180, springConstant: 0.02, damping: 0.4 },
+      // Reduced motion skips the live simulation and runs one hidden stabilize() below.
+      stabilization: reduceMotion ? { enabled: false } : { iterations: 200, fit: true }
+    },
+    interaction: { hover: !reduceMotion, tooltipDelay: 200, navigationButtons: false, keyboard: true },
     nodes: { margin: 10, widthConstraint: { maximum: 200 } },
     edges: { selectionWidth: 2 },
   }
 );
+
+function whenSized(fn) {
+  const tick = () => {
+    const box = networkEl.getBoundingClientRect();
+    if (box.width > 40 && box.height > 40) fn();
+    else requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function fitView() {
+  network.fit({ animation: reduceMotion ? false : { duration: 400, easingFunction: 'easeInOutQuad' } });
+}
+
+// On a phone, fitting every node makes labels unreadably small. Open zoomed
+// into the graph so the first screen is usable; Fit still shows everything.
+function readableMobileScale() {
+  if (window.innerWidth >= 720) return;
+  if ((network.getScale() || 0) < 0.9) network.moveTo({ scale: 0.9, animation: false });
+}
+
+network.on('stabilizationIterationsDone', () => {
+  if (reduceMotion) {
+    network.setOptions({ physics: { enabled: false } });
+    networkEl.classList.remove('stabilizing');
+    network.fit({ animation: false });
+  }
+  readableMobileScale();
+});
+if (reduceMotion) whenSized(() => network.stabilize(200));
+else whenSized(() => readableMobileScale());
 
 function applyFilters() {
   const visibleNodeIds = new Set();
@@ -243,6 +352,8 @@ function applyFilters() {
 }
 
 const infoPanel = document.getElementById('info-panel');
+const infoBody = document.getElementById('info-body');
+document.getElementById('info-close').onclick = () => infoPanel.classList.remove('visible');
 
 function escapeHtml(s) {
   return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -316,21 +427,24 @@ network.on('click', params => {
   const id = params.nodes[0];
   const node = NODES.find(n => n.id === id);
   if (!node) return;
-  infoPanel.innerHTML = node.category === 'funder' ? renderFunderInfo(node) : renderRecipientInfo(node);
+  infoBody.innerHTML = node.category === 'funder' ? renderFunderInfo(node) : renderRecipientInfo(node);
   infoPanel.classList.add('visible');
 });
 
-let physicsOn = true;
+let physicsOn = !reduceMotion;
+if (reduceMotion) {
+  document.getElementById('physics-toggle').textContent = 'Resume physics';
+}
 document.getElementById('physics-toggle').onclick = (e) => {
   physicsOn = !physicsOn;
   network.setOptions({ physics: { enabled: physicsOn } });
   e.target.textContent = physicsOn ? 'Pause physics' : 'Resume physics';
 };
-document.getElementById('fit').onclick = () => network.fit({ animation: true });
+document.getElementById('fit').onclick = () => fitView();
 document.getElementById('reset').onclick = () => {
   setAll(activeFunders, FUNDERS, true, 'funder-legend');
   setAll(activeCauses, CAUSES, true, 'cause-legend');
-  network.fit({ animation: true });
+  fitView();
   infoPanel.classList.remove('visible');
 };
 </script>
